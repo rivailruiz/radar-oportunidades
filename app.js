@@ -11,7 +11,7 @@ function selectTab(idx, focus=false){active=idx;const data=templates[idx];tabs.f
 tabs.forEach((t,i)=>{t.addEventListener("click",()=>selectTab(i));t.addEventListener("keydown",e=>{let index=i;if(e.key==="ArrowDown"||e.key==="ArrowRight")index=(i+1)%tabs.length;else if(e.key==="ArrowUp"||e.key==="ArrowLeft")index=(i+tabs.length-1)%tabs.length;else if(e.key==="Home")index=0;else if(e.key==="End")index=tabs.length-1;else return;e.preventDefault();selectTab(index,true);});});
 input.addEventListener("input",updatePrompt);
 document.querySelectorAll("[data-demo]").forEach(button=>button.addEventListener("click",()=>{selectTab(Number(button.dataset.demo));document.querySelector("#demonstracao").scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"});input.focus({preventScroll:true});}));
-document.querySelector("#copy").addEventListener("click",async()=>{if(!input.value.trim()){status.textContent="Preencha o campo acima para copiar a busca.";input.focus();return;}try{await navigator.clipboard.writeText(promptText.textContent);status.textContent="Pergunta copiada. Abra o Radar e cole no ChatGPT.";}catch{const r=document.createRange();r.selectNodeContents(promptText);const sel=window.getSelection();sel.removeAllRanges();sel.addRange(r);status.textContent="Pergunta selecionada. Copie o texto e abra o Radar.";}});updatePrompt();
+document.querySelector("#copy").addEventListener("click",async()=>{if(!input.value.trim()){status.textContent="Preencha o campo acima para copiar a busca.";input.focus();return;}try{await navigator.clipboard.writeText(promptText.textContent);track("radar_copia","demo");status.textContent="Pergunta copiada. Abra o Radar e cole no ChatGPT.";}catch{track("radar_copia_manual","demo");const r=document.createRange();r.selectNodeContents(promptText);const sel=window.getSelection();sel.removeAllRanges();sel.addRange(r);status.textContent="Pergunta selecionada. Copie o texto e abra o Radar.";}});updatePrompt();
 
 const market=document.body.dataset.market;
 const incoming=new URLSearchParams(location.search);
@@ -24,7 +24,7 @@ const source=allowed('utm_source',['prospeccao','linkedin','instagram','whatsapp
 const medium=allowed('utm_medium',['email','social','referral'],'referral');
 const variant=allowed('v',['a','b'],'padrao');
 const campaign=allowed('utm_campaign',['fornecedores','piloto_dez26','conteudo_dez26'],'fornecedores');
-for(const a of document.querySelectorAll('[data-plan],.markets a')){
+for(const a of document.querySelectorAll('[data-plan],.markets a,.brand')){
   const dest=new URL(a.href);
   dest.searchParams.set('utm_source',source);
   dest.searchParams.set('utm_medium',medium);
@@ -33,9 +33,50 @@ for(const a of document.querySelectorAll('[data-plan],.markets a')){
   else if(variant!=='padrao')dest.searchParams.set('v',variant);
   a.href=dest.toString();
 }
-for(const el of document.querySelectorAll('[data-plan],[data-cta],#copy,[data-demo]')){
-  el.addEventListener('click',()=>{
-    window.dataLayer=window.dataLayer||[];
-    window.dataLayer.push({event:'radar_interacao',segmento:market,versao:variant,acao:el.dataset.plan||el.dataset.cta||el.id||'exemplo',pesquisa:active});
+// Mesmo fluxo das páginas de planos e pagamento. Não enviar texto digitado,
+// identificadores de visitantes da campanha ou parâmetros livres da URL.
+const gaId = 'G-HJZT9F0850';
+const measure = location.hostname === 'radar-oportunidades.bardconnect.com.br'
+  && navigator.doNotTrack !== '1' && !navigator.globalPrivacyControl;
+function gtag(){ window.dataLayer.push(arguments); }
+if (measure) {
+  const page = new URL(document.querySelector('link[rel=canonical]').href);
+  if (source !== 'radar_oportunidades') {
+    page.searchParams.set('utm_source',source);
+    page.searchParams.set('utm_medium',medium);
+    page.searchParams.set('utm_campaign',campaign);
+    page.searchParams.set('utm_content',market+'_'+variant);
+  }
+  window.dataLayer = window.dataLayer || [];
+  gtag('js', new Date());
+  gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});
+  gtag('config',gaId,{
+    page_location: page.href,
+    page_referrer: document.referrer ? new URL(document.referrer).origin : '',
+    allow_google_signals:false, allow_ad_personalization_signals:false
   });
+  const tag = document.createElement('script');
+  tag.async = true;
+  tag.src = 'https://www.googletagmanager.com/gtag/js?id='+gaId;
+  document.head.appendChild(tag);
+}
+function track(name, position) {
+  if(!measure) return;
+  gtag('event',name,{
+    segmento:market, versao:variant, posicao:position,
+    pesquisa:['compradores','concorrentes','vigencias'][active],
+    transport_type:'beacon'
+  });
+}
+for(const el of document.querySelectorAll('[data-plan]')){
+  el.addEventListener('click',()=>track('radar_planos', el.dataset.plan));
+}
+for(const el of document.querySelectorAll('a[href^="https://chatgpt.com/plugins/"]')){
+  el.addEventListener('click',()=>track('radar_plugin',el.dataset.cta || 'fim'));
+}
+for(const el of document.querySelectorAll('[data-demo],.tab')){
+  el.addEventListener('click',()=>track('radar_demo',el.dataset.demo!==undefined?'casos':'aba'));
+}
+for(const el of document.querySelectorAll('.source-link')){
+  el.addEventListener('click',()=>track('radar_fonte',el.hostname==='pesquisa.in.gov.br'||el.hostname==='www.in.gov.br'?'dou':'portal'));
 }
